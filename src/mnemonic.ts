@@ -13,6 +13,7 @@ import {
   Language,
   Inspect,
   EncryptedObject,
+  DecryptedMnemonic,
   MnemonicNetwork,
 } from './types';
 
@@ -80,10 +81,11 @@ export class Mnemonic {
     this._network = (options?.network as MnemonicNetwork) ?? btc.mainnet;
     this._language = options.language ?? 'english';
 
-    bip39.setDefaultWordlist(this._language);
-
     const strength = options.strength ?? 128;
-    this._mnemonic = options.mnemonic || bip39.generateMnemonic(strength);
+    this._mnemonic = options.mnemonic ?? Mnemonic.generateMnemonic(this._language, strength);
+    if (!Mnemonic.isValid(this._mnemonic, this._language)) {
+      throw new Error('Invalid mnemonic phrase');
+    }
     this._passphrase = options.passphrase;
 
     this._seed = this.toSeed({
@@ -91,8 +93,6 @@ export class Mnemonic {
       passphrase: this._passphrase,
     });
     this._words = this._mnemonic.split(' ');
-
-    this.isValid();
 
     this._hdKey = this.toHDPrivateKey();
     if (!this._hdKey.privateKey) {
@@ -123,11 +123,11 @@ export class Mnemonic {
    * ```
    */
   public toSeed(options: ToSeedOptions = {}): Buffer {
-    const mn = options.mnemonic || this._mnemonic;
-    const p = options.passphrase || this._passphrase || '';
+    const mn = options.mnemonic ?? this._mnemonic;
+    const p = options.passphrase ?? this._passphrase ?? '';
     
-    if (!mn) {
-      throw new Error('Mnemonic is required to generate seed');
+    if (!Mnemonic.isValid(mn, this._language)) {
+      throw new Error('Invalid mnemonic phrase');
     }
     
      // Use bip39 to generate seed
@@ -153,10 +153,10 @@ export class Mnemonic {
    */
 
   static generateMnemonic(language: Language = 'english', strength: number = 128): string {
-    if (language) {
-      bip39.setDefaultWordlist(language);
+    if (!Number.isInteger(strength) || strength < 128 || strength > 256 || strength % 32 !== 0) {
+      throw new Error('Entropy strength must be 128 to 256 bits, divisible by 32');
     }
-    return bip39.generateMnemonic(strength);
+    return bip39.generateMnemonic(strength, undefined, Mnemonic.words(language));
   }
 
   /**
@@ -204,14 +204,10 @@ export class Mnemonic {
    * ```
    */
   public toHDPrivateKey(): HDKey {
-    const _seed = this.toHexString();
-
-    const hDPrivateKey = HDKey.fromMasterSeed(
-      Buffer.from(_seed, 'hex'),
-      this._network.versions.bip32
-    );
-
-    return hDPrivateKey;
+    if (!this._seed) {
+      throw new Error('Seed not available');
+    }
+    return HDKey.fromMasterSeed(this._seed, this._network.versions.bip32);
   }
 
   /**
@@ -269,7 +265,7 @@ export class Mnemonic {
    * ```
    */
   public isValid(mnemonic?: string): boolean {
-    const mn = mnemonic || this._mnemonic;
+    const mn = mnemonic ?? this._mnemonic;
     if (!mn) {
       throw new Error('Mnemonic not provided');
     }
@@ -311,23 +307,30 @@ export class Mnemonic {
    * ```
    */
   public inspect(): Inspect {
-    return structuredClone({
-      hdKey: this._hdKey,
-      coinKey: this._coinKey,
+    // structuredClone strips class prototypes, so rebuild real instances.
+    const hdKey = HDKey.fromExtendedKey(
+      this._hdKey.privateExtendedKey as string,
+      this._network.versions.bip32
+    );
+    return {
+      hdKey,
+      coinKey: new CoinKey(hdKey.privateKey as Uint8Array, this._network.versions),
       passphrase: this._passphrase,
       mnemonic: this._mnemonic,
-      network: this._network,
-      seed: this._seed,
-      words: this._words,
+      network: structuredClone(this._network),
+      seed: this._seed ? Buffer.from(this._seed) : undefined,
+      words: [...this._words],
       hexString: this.toHexString(),
-      entropy: bip39.mnemonicToEntropy(this._mnemonic as string),
-    });
+      entropy: bip39.mnemonicToEntropy(this._mnemonic, Mnemonic.words(this._language)),
+    };
   }
 
   /**
    * Encrypt sensitive internal data with a password
    *
-   * @param {string} [passphrase=''] - Password for encryption
+   * @param {string} passphrase - Password for encryption; must be non-empty.
+   *   An empty passphrase produces a well-formed blob protected by a
+   *   publicly known credential, so it is rejected.
    * @returns {Promise<EncryptedObject>} Encrypted data object
    *
    * @example
@@ -337,7 +340,10 @@ export class Mnemonic {
    * // encrypted.mnemonic, encrypted.hdkey, encrypted.coinKey, etc. are encrypted
    * ```
    */
-  public async encrypt(passphrase: string = ''): Promise<EncryptedObject> {
+  public async encrypt(passphrase: string): Promise<EncryptedObject> {
+    if (!passphrase) {
+      throw new Error('A non-empty passphrase is required to encrypt a mnemonic');
+    }
     return {
       hdkey: await encrypt(passphrase, this._hdKey),
       coinKey: await encrypt(passphrase, this._coinKey),
@@ -364,11 +370,14 @@ export class Mnemonic {
    * console.log(decrypted.mnemonic); // original mnemonic phrase
    * ```
    */
-  public async decrypt(value: string | EncryptedObject, passphrase: string) {
+  public async decrypt(
+    value: string | EncryptedObject,
+    passphrase: string
+  ): Promise<string | DecryptedMnemonic> {
     const p = passphrase || '';
 
     if (typeof value === 'string') {
-      return decrypt(p, value);
+      return decrypt(p, value) as Promise<string>;
     }
 
     return {
@@ -412,11 +421,11 @@ export class Mnemonic {
    */
   public generateAddresses(params: GenerateAddresses): GenerateAddressSet[] {
     const _index =
-      typeof params?.index === 'number' ? Math.abs(params.index) : 0;
+      typeof params?.index === 'number' ? Math.floor(Math.abs(params.index)) : 0;
 
     const _count =
       typeof params?.count === 'number' && params.count > 0
-        ? Math.abs(params.count) + _index
+        ? Math.floor(Math.abs(params.count)) + _index
         : 1 + _index;
 
     const _defaultAcount =
@@ -500,7 +509,9 @@ export class Mnemonic {
    * ```
    */
   static words(language: Language): string[] {
-    return bip39.wordlists[language];
+    const wordlist = Object.prototype.hasOwnProperty.call(bip39.wordlists, language) ? bip39.wordlists[language] : undefined;
+    if (!Array.isArray(wordlist) || wordlist.length !== 2048) throw new Error('Unsupported mnemonic language');
+    return [...wordlist];
   }
 
   /**
@@ -549,7 +560,7 @@ export class Mnemonic {
    * ```
    */
   public getEntropy(): string {
-    return bip39.mnemonicToEntropy(this._mnemonic);
+    return bip39.mnemonicToEntropy(this._mnemonic, Mnemonic.words(this._language));
   }
 
   /**

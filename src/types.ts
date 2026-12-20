@@ -112,3 +112,17 @@ export type EncryptedObject = {
   mnemonic: string;
   words: string;
 };
+
+/**
+ * Shape returned by {@link Mnemonic.decrypt}. `hdkey`/`coinKey` are the
+ * decrypted serializations (plain objects — class prototypes are not
+ * preserved through encrypt/decrypt); reconstruct via
+ * `HDKey.fromJSON`/`HDKey.fromExtendedKey` and `CoinKey` as needed.
+ */
+export type DecryptedMnemonic = {
+  hdkey: unknown;
+  coinKey: unknown;
+  passphrase?: string;
+  mnemonic: string;
+  words: string[];
+};

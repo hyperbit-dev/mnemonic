@@ -18,7 +18,7 @@
     "src"
   ],
   "engines": {
-    "node": ">=18"
+    "node": ">=16"
   },
   "scripts": {
     "build": "vite build",
@@ -47,33 +47,22 @@
     "access": "public"
   },
   "dependencies": {
-    "bip39": "^3.1.0",
     "@hyperbitjs/chains": "^2.0.2",
     "@hyperbitjs/coinkey": "^4.0.1",
     "@hyperbitjs/hdkey": "^1.0.1",
-    "@metamask/browser-passworder": "^4.0.0"
-  },
-  "overrides": {
-    "@hyperbitjs/coinkey": {
-      "@hyperbitjs/chains": "^2.0.2",
-      "@hyperbitjs/eckey": "^1.0.1"
-    },
-    "elliptic": "^6.6.1",
-    "secp256k1": "^3.8.1",
-    "cipher-base": "^1.0.7",
-    "sha.js": "^2.4.12"
+    "@metamask/browser-passworder": "^6.0.0",
+    "bip39": "^3.1.2"
   },
   "devDependencies": {
-    "@types/node": "^20.10.0",
-    "@typescript-eslint/eslint-plugin": "^7.0.0",
-    "@typescript-eslint/parser": "^7.0.0",
-    "eslint": "^8.56.0",
-    "prettier": "^3.3.3",
-    "typescript": "^5.3.3",
-    "vite": "^5.4.21",
-    "vitest": "^1.6.1"
-  },
-  "allowScripts": {
-    "esbuild@0.21.5": true
+    "@types/node": "^20.19.43",
+    "@typescript-eslint/eslint-plugin": "^8.75.0",
+    "@typescript-eslint/parser": "^8.75.0",
+    "eslint": "^9.39.5",
+    "prettier": "^3.10.2",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.2",
+    "vitest": "^4.1.12",
+    "@eslint/js": "^9.39.5",
+    "globals": "^16.4.0"
   }
 }
